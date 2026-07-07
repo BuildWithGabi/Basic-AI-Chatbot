@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Chatbot</title>
+  <script src="https://cdn.tailwindcss.com">
+  </script>
+</head>
+<body class="bg-gray-900 text-white h-screen flex flex-col">
+  <header class="bg-gray-800 border-b border-gray-700 px-4 py-3 flex items-center gap-3 shrink-0">
+    <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center text-sm font-bold">AI</div>
+    <div>
+      <h1 class="font-semibold">AI Chatbot</h1>
+      <p class="text-xs text-gray-400">Gemini 3 Flash Preview</p>
+    </div>
+  </header>
+
+  <div id="messages" class="flex-1 overflow-y-auto px-4 py-4 space-y-4"></div>
+
+  <div class="border-t border-gray-700 bg-gray-800 p-4 shrink-0">
+    <div id="api-key-bar" class="flex gap-2 mb-3">
+      <input id="api-key-input" type="password" placeholder="Enter your Gemini API key..." class="flex-1 bg-gray-700 rounded-lg px-3 py-2 text-sm border border-gray-600 focus:outline-none focus:border-blue-500 placeholder-gray-400" />
+      <button id="set-key-btn" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors">Set Key</button>
+    </div>
+    <form id="chat-form" class="flex gap-2">
+      <input id="user-input" type="text" placeholder="Type a message..." disabled class="flex-1 bg-gray-700 rounded-lg px-4 py-3 border border-gray-600 focus:outline-none focus:border-blue-500 placeholder-gray-400 disabled:opacity-50" />
+      <button id="send-btn" type="submit" disabled class="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed px-5 py-3 rounded-lg font-medium transition-colors">Send</button>
+    </form>
+  </div>
+
+  <script>
+    const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+    const MODEL = 'models/gemini-3-flash-preview';
+
+    let apiKey = '';
+
+    const messagesEl = document.getElementById('messages');
+    const chatForm = document.getElementById('chat-form');
+    const userInput = document.getElementById('user-input');
+    const sendBtn = document.getElementById('send-btn');
+    const apiKeyInput = document.getElementById('api-key-input');
+    const setKeyBtn = document.getElementById('set-key-btn');
+
+    function addMessage(role, text) {
+      const div = document.createElement('div');
+      div.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+
+      const bubble = document.createElement('div');
+      bubble.className = `max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+        role === 'user'
+          ? 'bg-blue-600 text-white rounded-br-md'
+          : 'bg-gray-700 text-gray-100 rounded-bl-md'
+      }`;
+      bubble.textContent = text;
+      div.appendChild(bubble);
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function addTypingIndicator() {
+      const div = document.createElement('div');
+      div.id = 'typing-indicator';
+      div.className = 'flex justify-start';
+
+      const bubble = document.createElement('div');
+      bubble.className = 'bg-gray-700 rounded-2xl rounded-bl-md px-5 py-4 flex gap-1.5';
+      for (let i = 0; i < 3; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'w-2 h-2 bg-gray-400 rounded-full animate-bounce';
+        dot.style.animationDelay = `${i * 0.15}s`;
+        bubble.appendChild(dot);
+      }
+      div.appendChild(bubble);
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function removeTypingIndicator() {
+      const el = document.getElementById('typing-indicator');
+      if (el) el.remove();
+    }
+
+    function setInputEnabled(enabled) {
+      userInput.disabled = !enabled;
+      sendBtn.disabled = !enabled;
+      if (enabled) userInput.focus();
+    }
+
+    async function sendMessage(message) {
+      addMessage('user', message);
+      userInput.value = '';
+      addTypingIndicator();
+      setInputEnabled(false);
+
+      try {
+        const res = await fetch(`${API_BASE}/${MODEL}:generateContent?key=${apiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: message }] }]
+          })
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error?.message || `HTTP ${res.status}`);
+        }
+
+        const data = await res.json();
+        const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'No response.';
+        removeTypingIndicator();
+        addMessage('ai', reply);
+      } catch (err) {
+        removeTypingIndicator();
+        addMessage('ai', `Error: ${err.message}`);
+      } finally {
+        setInputEnabled(true);
+      }
+    }
+
+    function getKey() {
+      const saved = localStorage.getItem('gemini_key');
+      if (saved) {
+        apiKey = saved;
+        apiKeyInput.value = saved;
+        userInput.disabled = false;
+        sendBtn.disabled = false;
+        apiKeyInput.classList.add('border-green-500');
+        setTimeout(() => apiKeyInput.classList.remove('border-green-500'), 1000);
+      }
+    }
+
+    function setKey() {
+      const key = apiKeyInput.value.trim();
+      if (!key) return;
+      apiKey = key;
+      localStorage.setItem('gemini_key', key);
+      userInput.disabled = false;
+      sendBtn.disabled = false;
+      userInput.focus();
+      apiKeyInput.classList.add('border-green-500');
+      setTimeout(() => apiKeyInput.classList.remove('border-green-500'), 1000);
+    }
+
+    setKeyBtn.addEventListener('click', setKey);
+    apiKeyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') setKey(); });
+
+    chatForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = userInput.value.trim();
+      if (!msg || !apiKey) return;
+      await sendMessage(msg);
+    });
+
+    getKey();
+  </script>
+</body>
+</html>
